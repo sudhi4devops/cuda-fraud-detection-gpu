@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CUDA_IMAGE: nvidia/cuda:12.6.3-devel-ubuntu24.04
+
+jobs:
+  native:
+    name: C++ build & tests (CPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build -j
+      - run: ctest --test-dir build --output-on-failure
+
+  cuda:
+    name: CUDA compile (nvcc, sm_75–sm_90) + fallback tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the CUDA library with nvcc
+        run: |
+          mkdir -p build
+          docker run --rm -v "$PWD:/src" -w /src "$CUDA_IMAGE" bash -c '
+            nvcc --version | tail -1 &&
+            nvcc -O3 --use_fast_math -std=c++17 -shared -Xcompiler -fPIC,-Wall -Werror all-warnings \
+              -Inative/include \
+              -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 \
+              -gencode arch=compute_86,code=sm_86 -gencode arch=compute_90,code=sm_90 \
+              native/src/fraud_gpu.cu -o build/libfraud_gpu.so &&
+            cuobjdump --list-elf build/libfraud_gpu.so'
+          sudo chown -R "$USER" build
+      - name: Build CPU library
+        run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check . && ruff format --check .
+      - name: Tests (GPU parity test runs on GPU runners; here the CPU fallback is verified)
+        run: pytest
+      - name: Benchmark (CPU backends on this runner)
+        run: python bench/benchmark.py --sizes 100000 1000000 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: container image builds
+    needs: [native, cuda]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fraud-scoring:ci .
+      - name: Smoke test (no GPU on the runner, so the CPU path answers)
+        run: |
+          docker run -d --name fs -p 8000:8000 -e FRAUD_BACKEND=auto fraud-scoring:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8000/health && break; sleep 2; done
+          curl -fsS localhost:8000/health | grep -q '"backend":"cpu"'
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          ./kubeconform -strict -summary -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' k8s/
+
+  policy:
+    uses: sudhi4devops/devsecops-policy-as-code/.github/workflows/policy-gate.yml@main
+    with:
+      kubernetes-path: k8s/deployment.yaml

@@ -1,0 +1,30 @@
+# Installs the NVIDIA device plugin so the kubelet advertises nvidia.com/gpu (GitOps via Argo CD).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nvidia-device-plugin
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://nvidia.github.io/k8s-device-plugin
+    chart: nvidia-device-plugin
+    targetRevision: 0.17.0
+    helm:
+      valuesObject:
+        nodeSelector:
+          accelerator: nvidia
+        tolerations:
+          - key: sku
+            operator: Equal
+            value: gpu
+            effect: NoSchedule
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nvidia-device-plugin
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
