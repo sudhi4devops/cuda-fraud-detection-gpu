@@ -71,9 +71,9 @@ cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DFRAUD_ENABLE_CUDA=ON && cm
 python bench/benchmark.py --sizes 100000 1000000 5000000
 ```
 
-The CI job publishes the CPU numbers to its run summary. On a GitHub runner the native C++ path scores
-roughly **38 million transactions per second**. Run the same command on a GPU node to compare the CUDA
-backend.
+The CI job publishes the CPU numbers to its run summary. On a 2-vCPU cloud VM the native C++ path scored
+about **38 million transactions per second** for a 1M batch. Run the same command on a GPU node to compare
+the CUDA backend.
 
 ## Run locally
 
