@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ---- build the CUDA and CPU libraries ----
-FROM nvidia/cuda:12.6.3-devel-ubuntu24.04 AS build
+FROM nvidia/cuda:13.5.0-devel-ubuntu24.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY native ./native
@@ -13,7 +13,7 @@ RUN mkdir -p build \
       native/src/fraud_cpu.cpp -o build/libfraud_cpu.so
 
 # ---- runtime: CUDA runtime base, Python service, non-root ----
-FROM nvidia/cuda:12.6.3-runtime-ubuntu24.04
+FROM nvidia/cuda:13.5.0-runtime-ubuntu24.04
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv \
  && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/venv
