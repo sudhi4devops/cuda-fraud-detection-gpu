@@ -13,7 +13,7 @@ jobs:
     name: C++ build & tests (CPU)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
@@ -22,7 +22,7 @@ jobs:
     name: CUDA compile (nvcc, sm_75–sm_90) + fallback tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Compile the CUDA library with nvcc
         run: |
           mkdir -p build
@@ -37,7 +37,7 @@ jobs:
           sudo chown -R "$USER" build
       - name: Build CPU library
         run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
@@ -52,7 +52,7 @@ jobs:
     needs: [native, cuda]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -t fraud-scoring:ci .
       - name: Smoke test (no GPU on the runner, so the CPU path answers)
         run: |
@@ -63,7 +63,7 @@ jobs:
   manifests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
           ./kubeconform -strict -summary -schema-location default \
