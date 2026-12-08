@@ -37,7 +37,7 @@ jobs:
           sudo chown -R "$USER" build
       - name: Build CPU library
         run: cmake -S native -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
