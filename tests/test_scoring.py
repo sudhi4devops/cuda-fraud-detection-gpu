@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client.parser import text_string_to_metric_families
 
 from service.scoring import LIB_DIR, TXN_DTYPE, NativeScorer, load_scorer, score_numpy
 from tests.synthetic import synthetic_batch
@@ -75,6 +76,53 @@ def test_api_scores_and_decides():
     decisions = {x["id"]: x["decision"] for x in r["results"]}
     assert decisions == {"ok": "approve", "bad": "review"}
     assert r["flagged"] == 1
+
+
+def read_metrics(client) -> dict[tuple[str, str], float]:
+    r = client.get("/metrics")
+    assert r.status_code == 200
+    return {
+        (sample.name, sample.labels.get("backend", "")): sample.value
+        for family in text_string_to_metric_families(r.text)
+        for sample in family.samples
+        if not sample.labels.get("le")
+    }
+
+
+def test_metrics_after_scoring_a_batch():
+    from service.api import BACKEND, app
+
+    client = TestClient(app)
+    txn = {
+        "avg_amount_30d": 200,
+        "std_amount_30d": 80,
+        "distance_km": 2,
+        "seconds_since_last": 9000,
+        "txn_count_1h": 1,
+        "hour_of_day": 13,
+        "merchant_risk": 0,
+        "card_present": True,
+    }
+    fraud = txn | {"txn_count_1h": 14, "card_present": False, "hour_of_day": 3, "merchant_risk": 2}
+    body = {
+        "transactions": [{"id": f"ok{i}", "amount": 210, **txn} for i in range(4)]
+        + [{"id": "bad", "amount": 4500, **fraud}]
+    }
+    before = read_metrics(client)
+    r = client.post("/v1/score", json=body).json()
+    after = read_metrics(client)
+
+    def delta(name):
+        return after[(name, BACKEND)] - before.get((name, BACKEND), 0.0)
+
+    assert r["flagged"] == 1
+    assert delta("fraud_transactions_scored_total") == 5
+    assert delta("fraud_transactions_flagged_total") == 1
+    assert delta("fraud_batch_size_count") == 1
+    assert delta("fraud_batch_size_sum") == 5
+    assert delta("fraud_scoring_duration_seconds_count") == 1
+    assert delta("fraud_scoring_duration_seconds_sum") > 0
+    assert after[("fraud_backend_info", BACKEND)] == 1
 
 
 def test_api_validates_input():
