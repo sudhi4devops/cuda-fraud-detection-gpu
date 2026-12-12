@@ -58,11 +58,38 @@ illustrative; in production they come from a trained model artefact.
 |---|---|
 | C++ build & `ctest` | Model behaviour: normal vs impossible travel vs card-testing burst; clamping; null and empty input |
 | **nvcc compile** in `nvidia/cuda:12.6.3-devel` with warnings as errors, `cuobjdump` lists all 4 architectures | The CUDA code builds for every target GPU |
-| pytest | Native C++ matches NumPy within 1e-4 over 50,000 transactions; auto-fallback to CPU when the GPU library is present but no GPU exists; API decisions |
+| pytest | Native C++ matches NumPy within 1e-4 over 50,000 transactions; auto-fallback to CPU when the GPU library is present but no GPU exists; API decisions; `/metrics` after scoring a batch |
 | Image build + smoke test | Container starts and serves |
 | kubeconform + policy gate | Manifests are valid and pass the [bank guardrails](https://github.com/sudhi4devops/devsecops-policy-as-code) |
 
 The GPU-vs-CPU parity test (1M transactions) runs automatically wherever a GPU is available.
+
+## Metrics
+
+`GET /metrics` exposes Prometheus metrics (the pod is already annotated `prometheus.io/scrape: "true"`).
+Every series carries a `backend` label (`cuda`, `cpu` or `numpy`).
+
+| Metric | Type | Use |
+|---|---|---|
+| `fraud_scoring_duration_seconds` | histogram | Time in the scorer per batch (kernel or native call only) |
+| `fraud_batch_size` | histogram | Transactions per request, to tune batching upstream |
+| `fraud_transactions_scored_total` | counter | Throughput |
+| `fraud_transactions_flagged_total` | counter | Transactions sent to review; flag rate = flagged / scored |
+| `fraud_backend_info` | gauge | Which backend this pod is running on |
+
+Alert ideas:
+
+```yaml
+- alert: FraudScoringSlow          # p99 scoring time above the authorisation budget
+  expr: histogram_quantile(0.99, sum by (le, backend) (rate(fraud_scoring_duration_seconds_bucket[5m]))) > 0.05
+  for: 10m
+- alert: FraudScoringNotOnGpu      # a pod fell back to CPU in production
+  expr: max by (pod) (fraud_backend_info{backend!="cuda"}) == 1
+  for: 5m
+- alert: FraudFlagRateSpike        # card-testing attack, or a bad model / threshold release
+  expr: sum(rate(fraud_transactions_flagged_total[15m])) / sum(rate(fraud_transactions_scored_total[15m])) > 0.05
+  for: 15m
+```
 
 ## Benchmark
 
